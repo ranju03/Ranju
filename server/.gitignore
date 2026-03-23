@@ -1,0 +1,7 @@
+# Server specific
+.env
+node_modules/
+npm-debug.log*
+
+# Keep package-lock for server consistency
+# package-lock.json
