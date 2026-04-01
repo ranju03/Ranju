@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'AI Interview Monitor',
-  description: 'Real-time AI-based employee monitoring system for interview environments',
+  title: 'AI Interview Monitor — Real-time AI Proctoring',
+  description: 'Real-time AI-powered interview monitoring: eye tracking, hand detection, and instant behavioral alerts.',
 };
 
 export default function RootLayout({
@@ -13,7 +13,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-gray-50">{children}</body>
+      <body className="min-h-screen">{children}</body>
     </html>
   );
 }

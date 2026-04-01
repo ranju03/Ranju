@@ -4,35 +4,17 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSocket } from '@/hooks/useSocket';
 import { v4 as uuidv4 } from 'uuid';
 
-interface Alert {
-  id: string;
-  type: string;
-  severity: 'low' | 'medium' | 'high' | 'critical';
-  message: string;
-  timestamp: number;
-  details?: any;
-}
+interface Alert { id: string; severity: 'low'|'medium'|'high'|'critical'; message: string; timestamp: number; }
+interface RoomInfo { roomId: string; shareableLink: string; }
 
-interface RoomInfo {
-  roomId: string;
-  shareableLink: string;
-  status: string;
-}
+const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-interface Question {
-  id: string;
-  question: string;
-  difficulty: 'easy' | 'medium' | 'hard';
-  tags: string[];
-  category?: string;
-}
-
-interface QuestionCategory {
-  id: string;
-  name: string;
-  description: string;
-  icon: string;
-}
+const StatCard = ({ value, label, color }: { value: string | number; label: string; color: string }) => (
+  <div className="bg-zinc-900 border border-zinc-800 p-6 text-center rounded-[2rem] flex-1 shadow-inner">
+    <p className={`text-4xl font-black ${color}`}>{value}</p>
+    <p className="text-xs text-zinc-500 uppercase mt-2 font-bold tracking-widest">{label}</p>
+  </div>
+);
 
 export default function Dashboard() {
   const [hrId] = useState(() => uuidv4());
@@ -40,528 +22,170 @@ export default function Dashboard() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [workerConnected, setWorkerConnected] = useState(false);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
-  const [videoFrame, setVideoFrame] = useState<string | null>(null);
   const [detectionData, setDetectionData] = useState<any>(null);
-  const [networkQuality, setNetworkQuality] = useState<string>('good');
-  const [stats, setStats] = useState({
-    totalAlerts: 0,
-    suspiciousEvents: 0,
-    eyeMovements: 0,
-    handMovements: 0,
-    duration: 0
+  const [streamMode, setStreamMode] = useState<'webrtc' | 'jpeg' | 'waiting'>('waiting');
+  const [stats, setStats] = useState({ totalAlerts: 0, suspiciousEvents: 0, duration: 0 });
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const webrtcVideoRef = useRef<HTMLVideoElement>(null); 
+  const screenVideoRef = useRef<HTMLVideoElement>(null);
+  const jpegImgRef     = useRef<HTMLImageElement>(null);
+  const hrVideoRef     = useRef<HTMLVideoElement>(null);
+  const peerConnRef    = useRef<RTCPeerConnection | null>(null);
+  const screenPeerConnRef = useRef<RTCPeerConnection | null>(null);
+  const [hrCameraEnabled, setHrCameraEnabled] = useState(false);
+  const hrStreamRef = useRef<MediaStream | null>(null);
+
+  const { on, off, emit, isConnected, joinRoom } = useSocket({
+    roomId: roomInfo?.roomId || '', role: 'hr', userId: hrId,
+    onConnect: () => { if (roomInfo?.roomId) joinRoom(); }
   });
-
-  // HR Questions State
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [categories, setCategories] = useState<QuestionCategory[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [selectedDifficulty, setSelectedDifficulty] = useState<string>('all');
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
-  const [askedQuestions, setAskedQuestions] = useState<string[]>([]);
-
-  const socket = useSocket({
-    roomId: roomInfo?.roomId || '',
-    role: 'hr',
-    userId: hrId,
-    onConnect: () => {
-      if (roomInfo?.roomId) {
-        socket.joinRoom();
-      }
-    }
-  });
-
-  useEffect(() => {
-    socket.on('worker-connected', () => {
-      setWorkerConnected(true);
-    });
-
-    socket.on('worker-disconnected', () => {
-      setWorkerConnected(false);
-    });
-
-    socket.on('alert', (alert: Alert) => {
-      setAlerts(prev => [alert, ...prev].slice(0, 100));
-    });
-
-    socket.on('video-frame', ({ frame, metadata }: { frame: string; metadata: any }) => {
-      setVideoFrame(frame);
-      if (metadata) {
-        setDetectionData(metadata);
-      }
-    });
-
-    socket.on('detection-update', (data: any) => {
-      setDetectionData(data);
-    });
-
-    socket.on('network-quality', ({ quality }: { quality: string }) => {
-      setNetworkQuality(quality);
-    });
-
-    return () => {
-      socket.off('worker-connected');
-      socket.off('worker-disconnected');
-      socket.off('alert');
-      socket.off('video-frame');
-      socket.off('detection-update');
-      socket.off('network-quality');
-    };
-  }, [socket]);
-
-  useEffect(() => {
-    if (!roomInfo?.roomId) return;
-
-    const interval = setInterval(async () => {
-      try {
-        const response = await fetch(
-          `${process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}/api/rooms/${roomInfo.roomId}/stats`
-        );
-        if (response.ok) {
-          const data = await response.json();
-          setStats(data);
-        }
-      } catch (error) {
-        console.error('Failed to fetch stats:', error);
-      }
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, [roomInfo?.roomId]);
 
   const createRoom = async () => {
     setIsCreatingRoom(true);
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}/api/rooms`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ hrId })
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        setRoomInfo(data);
-        socket.joinRoom();
+      const r = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hrId }) });
+      if (r.ok) {
+        const d = await r.json(); 
+        const origin = window.location.origin;
+        d.shareableLink = `${origin}/candidate.html?roomId=${d.roomId}`;
+        setRoomInfo(d); setWorkerConnected(false); setStreamMode('waiting'); setAlerts([]); joinRoom();
       }
-    } catch (error) {
-      console.error('Failed to create room:', error);
-    } finally {
-      setIsCreatingRoom(false);
-    }
+    } catch (e) {} finally { setIsCreatingRoom(false); }
   };
 
-  const copyLink = () => {
-    if (roomInfo?.shareableLink) {
-      navigator.clipboard.writeText(roomInfo.shareableLink);
-    }
-  };
-
-  // HR Questions Functions
-  const fetchCategories = async () => {
-    try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}/api/questions/categories`
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setCategories(data);
-      }
-    } catch (error) {
-      console.error('Failed to fetch categories:', error);
-    }
-  };
-
-  const fetchQuestions = async () => {
-    setIsLoadingQuestions(true);
-    try {
-      const params = new URLSearchParams();
-      if (selectedCategory !== 'all') params.append('category', selectedCategory);
-      if (selectedDifficulty !== 'all') params.append('difficulty', selectedDifficulty);
-      params.append('count', '10');
-      params.append('random', 'true');
-
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}/api/questions?${params}`
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setQuestions(data);
-        setCurrentQuestionIndex(0);
-      }
-    } catch (error) {
-      console.error('Failed to fetch questions:', error);
-    } finally {
-      setIsLoadingQuestions(false);
-    }
-  };
-
-  const markQuestionAsAsked = (questionId: string) => {
-    if (!askedQuestions.includes(questionId)) {
-      setAskedQuestions([...askedQuestions, questionId]);
-    }
-  };
-
-  const nextQuestion = () => {
-    if (currentQuestionIndex < questions.length - 1) {
-      setCurrentQuestionIndex(currentQuestionIndex + 1);
-    }
-  };
-
-  const prevQuestion = () => {
-    if (currentQuestionIndex > 0) {
-      setCurrentQuestionIndex(currentQuestionIndex - 1);
-    }
-  };
-
-  // Load categories on mount
   useEffect(() => {
-    fetchCategories();
-  }, []);
+    on('worker-connected', () => { setWorkerConnected(true); if (roomInfo?.roomId) emit('hr-ready-for-webrtc', { roomId: roomInfo.roomId }); });
+    on('worker-disconnected', () => { setWorkerConnected(false); setStreamMode('waiting'); });
+    on('webrtc-offer', async ({ sdp }: { sdp: string }) => {
+      if (peerConnRef.current) peerConnRef.current.close();
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      peerConnRef.current = pc;
+      if (hrStreamRef.current) hrStreamRef.current.getTracks().forEach(t => pc.addTrack(t, hrStreamRef.current!));
+      pc.onicecandidate = ({ candidate }) => candidate && emit('webrtc-ice-candidate', { roomId: roomInfo?.roomId, candidate, from: 'hr' });
+      pc.ontrack = e => { if (webrtcVideoRef.current && e.streams[0]) { webrtcVideoRef.current.srcObject = e.streams[0]; setStreamMode('webrtc'); } };
+      await pc.setRemoteDescription({ type: 'offer', sdp });
+      const answer = await pc.createAnswer(); await pc.setLocalDescription(answer);
+      emit('webrtc-answer', { roomId: roomInfo?.roomId, sdp: answer.sdp, from: 'hr' });
+    });
+    on('webrtc-ice-candidate', async ({ candidate }: { candidate: any }) => { try { if (peerConnRef.current && candidate) await peerConnRef.current.addIceCandidate(candidate); } catch(e){} });
+    on('screen-offer', async ({ sdp }: { sdp: string }) => {
+       if (screenPeerConnRef.current) screenPeerConnRef.current.close();
+       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+       screenPeerConnRef.current = pc;
+       pc.onicecandidate = ({ candidate }) => candidate && emit('screen-ice-candidate', { roomId: roomInfo?.roomId, candidate, from: 'hr' });
+       pc.ontrack = e => { if (screenVideoRef.current && e.streams[0]) screenVideoRef.current.srcObject = e.streams[0]; };
+       await pc.setRemoteDescription({ type: 'offer', sdp });
+       const answer = await pc.createAnswer(); await pc.setLocalDescription(answer);
+       emit('screen-answer', { roomId: roomInfo?.roomId, sdp: answer.sdp, from: 'hr' });
+    });
+    on('screen-ice-candidate', async ({ candidate }: { candidate: any }) => { try { if (screenPeerConnRef.current && candidate) await screenPeerConnRef.current.addIceCandidate(candidate); } catch(e){} });
+    on('video-frame', ({ frame, metadata }: { frame: string; metadata: any }) => {
+      if (streamMode !== 'webrtc') { setStreamMode('jpeg'); if (jpegImgRef.current) jpegImgRef.current.src = frame; }
+      if (metadata) setDetectionData(metadata);
+    });
+    on('alert', (a: Alert) => setAlerts(p => [a, ...p].slice(0, 50)));
+    return () => { off('worker-connected'); off('worker-disconnected'); off('webrtc-offer'); off('webrtc-ice-candidate'); off('screen-offer'); off('screen-ice-candidate'); off('alert'); off('video-frame'); };
+  }, [on, off, emit, roomInfo?.roomId, streamMode]);
 
-  // Load questions when filters change
   useEffect(() => {
-    if (roomInfo) {
-      fetchQuestions();
-    }
-  }, [selectedCategory, selectedDifficulty, roomInfo]);
+    if (!roomInfo?.roomId) return;
+    const interval = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/rooms/${roomInfo.roomId}/stats`);
+        if (r.ok) setStats(await r.json());
+      } catch {}
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [roomInfo?.roomId]);
 
-  const getSeverityColor = (severity: string) => {
-    switch (severity) {
-      case 'low': return 'bg-green-100 text-green-800 border-green-200';
-      case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-200';
-      case 'high': return 'bg-orange-100 text-orange-800 border-orange-200';
-      case 'critical': return 'bg-red-100 text-red-800 border-red-200';
-      default: return 'bg-gray-100 text-gray-800 border-gray-200';
+  const toggleHrCamera = async () => {
+    if (!hrCameraEnabled) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        hrStreamRef.current = s; if (hrVideoRef.current) hrVideoRef.current.srcObject = s;
+        setHrCameraEnabled(true); if (workerConnected && roomInfo?.roomId) emit('hr-ready-for-webrtc', { roomId: roomInfo.roomId });
+      } catch (e) {}
+    } else {
+      if (hrStreamRef.current) hrStreamRef.current.getTracks().forEach(t => t.stop());
+      hrStreamRef.current = null; setHrCameraEnabled(false);
+      if (roomInfo?.roomId) emit('hr-ready-for-webrtc', { roomId: roomInfo.roomId });
     }
   };
 
-  const getNetworkQualityColor = () => {
-    switch (networkQuality) {
-      case 'good': return 'text-green-500';
-      case 'poor': return 'text-yellow-500';
-      case 'bad': return 'text-red-500';
-      default: return 'text-gray-500';
-    }
-  };
+  const shareWA = () => { if (roomInfo) window.open(`https://wa.me/?text=Join the Private AI Interview: ${encodeURIComponent(roomInfo.shareableLink)}`, '_blank'); };
+  const shareEmail = () => { if (roomInfo) window.open(`mailto:?subject=Interview Invitation&body=Join the secure AI-proctored interview here: \n\n${roomInfo.shareableLink}`, '_blank'); };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm border-b">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-primary-600 rounded-lg flex items-center justify-center">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
-                </svg>
-              </div>
-              <div>
-                <h1 className="text-xl font-bold text-gray-900">HR Dashboard</h1>
-                <p className="text-sm text-gray-500">Interview Monitoring System</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <span className={`w-2 h-2 rounded-full ${socket.isConnected ? 'bg-green-500' : 'bg-red-500'}`}></span>
-                <span className="text-sm text-gray-600">
-                  {socket.isConnected ? 'Connected' : 'Disconnected'}
-                </span>
-              </div>
-              {workerConnected && (
-                <span className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-                  Worker Online
-                </span>
-              )}
-            </div>
-          </div>
+    <div className="min-h-screen bg-black text-white p-6 font-sans">
+      <header className="container mx-auto py-6 flex justify-between items-center bg-zinc-950/50 backdrop-blur-xl border border-white/5 rounded-[2.5rem] px-8 mb-10 shadow-2xl">
+        <div className="flex items-center gap-4 text-2xl font-black italic tracking-tighter text-indigo-500">AI MONITOR</div>
+        <div className="flex items-center gap-4">
+           <button onClick={toggleHrCamera} className={`px-8 py-3 rounded-2xl text-sm font-black uppercase transition-all ${hrCameraEnabled ? 'bg-indigo-600 text-white shadow-[0_0_30px_rgba(79,70,229,0.5)]' : 'bg-zinc-900 text-zinc-500 hover:text-white'}`}>{hrCameraEnabled ? 'Face Live' : 'Start My Face'}</button>
+           <button onClick={() => roomInfo && window.open(`/api/rooms/${roomInfo.roomId}/report`)} disabled={!roomInfo} className="bg-white text-black px-6 py-3 rounded-2xl text-sm font-black uppercase hover:bg-zinc-200 transition-all disabled:opacity-30">Download Report ↓</button>
         </div>
       </header>
 
-      <main className="container mx-auto px-4 py-6">
+      <main className="container mx-auto">
         {!roomInfo ? (
-          <div className="max-w-md mx-auto">
-            <div className="bg-white rounded-xl shadow-lg p-8 text-center">
-              <div className="w-16 h-16 bg-primary-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <svg className="w-8 h-8 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                </svg>
-              </div>
-              <h2 className="text-2xl font-semibold text-gray-900 mb-2">Create Monitoring Session</h2>
-              <p className="text-gray-600 mb-6">
-                Start a new interview monitoring session and share the link with the candidate.
-              </p>
-              <button
-                onClick={createRoom}
-                disabled={isCreatingRoom}
-                className="w-full py-3 px-4 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isCreatingRoom ? 'Creating...' : 'Create Session'}
-              </button>
-            </div>
-          </div>
+          <div className="min-h-[50vh] flex items-center justify-center"><div className="bg-zinc-950 border border-zinc-900 p-16 rounded-[4rem] text-center max-w-sm"><h2 className="text-3xl font-black mb-8 leading-tight">Secure Proctoring Platform</h2><button onClick={createRoom} disabled={isCreatingRoom} className="w-full py-5 bg-indigo-600 rounded-3xl font-black text-xl shadow-[0_0_50px_rgba(79,70,229,0.45)]">New Session</button></div></div>
         ) : (
-          <div className="grid lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-6">
-              <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-                <div className="p-4 border-b flex items-center justify-between">
-                  <h3 className="font-semibold text-gray-900">Live Video Feed</h3>
-                  <div className="flex items-center gap-3">
-                    <span className={`text-sm ${getNetworkQualityColor()}`}>
-                      Network: {networkQuality}
-                    </span>
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                      workerConnected ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-                    }`}>
-                      {workerConnected ? 'LIVE' : 'WAITING'}
-                    </span>
+          <div className="grid lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-8 space-y-8">
+              <div className="grid md:grid-cols-2 gap-8">
+                <div className="bg-zinc-950 border border-zinc-800 rounded-[3rem] overflow-hidden shadow-2xl relative">
+                   <div className="aspect-video bg-black flex items-center justify-center">
+                    <video ref={webrtcVideoRef} autoPlay playsInline muted className="w-full h-full object-contain" style={{ display: streamMode === 'webrtc' ? 'block' : 'none' }} />
+                    <img ref={jpegImgRef} className="w-full h-full object-contain" alt="feed" style={{ display: streamMode === 'jpeg' ? 'block' : 'none' }} />
+                    {streamMode === 'waiting' && <div className="text-sm font-bold text-zinc-800 uppercase animate-pulse">Waiting for visual feed...</div>}
                   </div>
+                  <div className="absolute top-6 left-6 px-4 py-2 bg-black/60 rounded-2xl text-[10px] font-black text-indigo-400 border border-indigo-400/20 uppercase tracking-[0.2em] backdrop-blur-md">Candidate Face</div>
                 </div>
-                <div className="aspect-video bg-gray-900 relative">
-                  {videoFrame ? (
-                    <img
-                      src={videoFrame}
-                      alt="Live feed"
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="text-center">
-                        <div className="w-16 h-16 bg-gray-700 rounded-full flex items-center justify-center mx-auto mb-3">
-                          <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                          </svg>
-                        </div>
-                        <p className="text-gray-400">
-                          {workerConnected ? 'Waiting for video...' : 'Worker not connected'}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                  
-                  <div className="grid-overlay opacity-30"></div>
-                  
-                  {detectionData && (
-                    <div className="absolute bottom-4 left-4 right-4 bg-black bg-opacity-70 rounded-lg p-3 text-white text-sm">
-                      <div className="flex items-center justify-between">
-                        <span>Eye Direction: <strong>{detectionData.eyeDirection || 'center'}</strong></span>
-                        <span>Hands: <strong>{detectionData.handPresent ? 'Detected' : 'None'}</strong></span>
-                        <span>Confidence: <strong>{Math.round((detectionData.confidence || 0) * 100)}%</strong></span>
-                      </div>
-                    </div>
-                  )}
+                <div className="bg-zinc-950 border border-zinc-800 rounded-[3rem] overflow-hidden shadow-2xl relative">
+                  <div className="aspect-video bg-zinc-900"><video ref={screenVideoRef} autoPlay playsInline muted className="w-full h-full object-contain" /></div>
+                  <div className="absolute top-6 left-6 px-4 py-2 bg-black/60 rounded-2xl text-[10px] font-black text-cyan-400 border border-cyan-400/20 uppercase tracking-[0.2em] backdrop-blur-md">Candidate Screen</div>
                 </div>
               </div>
-
-              <div className="bg-white rounded-xl shadow-lg p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Session Statistics</h3>
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-2xl font-bold text-gray-900">{stats.totalAlerts}</p>
-                    <p className="text-sm text-gray-600">Total Alerts</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-2xl font-bold text-orange-600">{stats.suspiciousEvents}</p>
-                    <p className="text-sm text-gray-600">Suspicious Events</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-2xl font-bold text-blue-600">{stats.eyeMovements}</p>
-                    <p className="text-sm text-gray-600">Eye Movements</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-2xl font-bold text-green-600">{stats.handMovements}</p>
-                    <p className="text-sm text-gray-600">Hand Detections</p>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <p className="text-2xl font-bold text-purple-600">{Math.floor(stats.duration / 60)}m</p>
-                    <p className="text-sm text-gray-600">Duration</p>
-                  </div>
-                </div>
+              <div className="flex gap-6">
+                  <StatCard value={stats.totalAlerts} label="Violations Detected" color="text-red-500" />
+                  <StatCard value={stats.suspiciousEvents} label="Suspicion Score" color="text-orange-500" />
+                  <StatCard value={`${Math.floor(stats.duration / 60)}m`} label="Session Time" color="text-indigo-400" />
               </div>
             </div>
 
-            <div className="space-y-6">
-              <div className="bg-white rounded-xl shadow-lg p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Shareable Link</h3>
-                <div className="space-y-3">
-                  <input
-                    type="text"
-                    value={roomInfo.shareableLink}
-                    readOnly
-                    className="w-full px-3 py-2 border rounded-lg text-sm bg-gray-50"
-                  />
-                  <button
-                    onClick={copyLink}
-                    className="w-full py-2 px-4 bg-primary-100 text-primary-700 rounded-lg font-medium hover:bg-primary-200 transition-colors"
-                  >
-                    Copy Link
-                  </button>
+            <div className="lg:col-span-4 space-y-8">
+              <div className="bg-zinc-950 border border-zinc-800 p-8 rounded-[3.5rem] shadow-xl">
+                <h3 className="text-lg font-black mb-6 uppercase italic text-zinc-500">Share Invite Link</h3>
+                <div className="flex gap-2 mb-6">
+                   <button onClick={shareWA} className="flex-1 py-4 bg-emerald-600 rounded-2xl font-black text-xs uppercase hover:shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all">WhatsApp</button>
+                   <button onClick={shareEmail} className="flex-1 py-4 bg-zinc-800 border border-white/5 rounded-2xl font-black text-xs uppercase hover:bg-zinc-700 transition-all">Email</button>
                 </div>
-                <p className="text-xs text-gray-500 mt-3">
-                  Share this link with the candidate. They can join from any device without installation.
-                </p>
+                <input readOnly value={roomInfo.shareableLink} className="w-full bg-zinc-900 px-6 py-4 rounded-2xl text-xs text-zinc-500 mb-4 outline-none border border-zinc-800 focus:border-indigo-500" />
+                <button onClick={() => { navigator.clipboard.writeText(roomInfo.shareableLink); setLinkCopied(true); setTimeout(()=>setLinkCopied(false),2000); }} className={`w-full py-5 rounded-2xl font-black text-sm uppercase transition-all ${linkCopied ? 'bg-emerald-500 text-white' : 'bg-white text-black'}`}>{linkCopied ? 'Copied ✓' : 'Copy Session Link'}</button>
               </div>
 
-              <div className="bg-white rounded-xl shadow-lg p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Alert Log</h3>
-                <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {alerts.length === 0 ? (
-                    <p className="text-gray-500 text-center py-4">No alerts yet</p>
-                  ) : (
-                    alerts.map((alert) => (
-                      <div
-                        key={alert.id}
-                        className={`p-3 rounded-lg border ${getSeverityColor(alert.severity)}`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-medium uppercase">{alert.severity}</span>
-                          <span className="text-xs opacity-75">
-                            {new Date(alert.timestamp).toLocaleTimeString()}
-                          </span>
-                        </div>
-                        <p className="text-sm font-medium">{alert.message}</p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* HR Interview Questions Panel */}
-              <div className="bg-white rounded-xl shadow-lg p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-semibold text-gray-900">Interview Questions</h3>
-                  <button
-                    onClick={fetchQuestions}
-                    disabled={isLoadingQuestions}
-                    className="text-sm text-primary-600 hover:text-primary-700 disabled:opacity-50"
-                  >
-                    {isLoadingQuestions ? 'Loading...' : 'Refresh'}
-                  </button>
-                </div>
-
-                {/* Filters */}
-                <div className="space-y-3 mb-4">
-                  <select
-                    value={selectedCategory}
-                    onChange={(e) => setSelectedCategory(e.target.value)}
-                    className="w-full px-3 py-2 border rounded-lg text-sm bg-gray-50"
-                  >
-                    <option value="all">All Categories</option>
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>{cat.name}</option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={selectedDifficulty}
-                    onChange={(e) => setSelectedDifficulty(e.target.value)}
-                    className="w-full px-3 py-2 border rounded-lg text-sm bg-gray-50"
-                  >
-                    <option value="all">All Difficulties</option>
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                </div>
-
-                {/* Current Question Display */}
-                {questions.length > 0 && (
-                  <div className="space-y-4">
-                    <div className="bg-gradient-to-r from-primary-50 to-primary-100 rounded-lg p-4 border border-primary-200">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-medium text-primary-700 uppercase">
-                          Question {currentQuestionIndex + 1} of {questions.length}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {questions[currentQuestionIndex]?.difficulty && (
-                            <span className={`text-xs px-2 py-1 rounded-full ${
-                              questions[currentQuestionIndex].difficulty === 'easy' ? 'bg-green-100 text-green-700' :
-                              questions[currentQuestionIndex].difficulty === 'medium' ? 'bg-yellow-100 text-yellow-700' :
-                              'bg-red-100 text-red-700'
-                            }`}>
-                              {questions[currentQuestionIndex].difficulty}
-                            </span>
-                          )}
-                          {askedQuestions.includes(questions[currentQuestionIndex]?.id) && (
-                            <span className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded-full">Asked</span>
-                          )}
-                        </div>
-                      </div>
-                      <p className="text-gray-900 font-medium leading-relaxed">
-                        {questions[currentQuestionIndex]?.question}
-                      </p>
-                      {questions[currentQuestionIndex]?.tags && (
-                        <div className="flex flex-wrap gap-1 mt-3">
-                          {questions[currentQuestionIndex].tags.map((tag) => (
-                            <span key={tag} className="text-xs px-2 py-1 bg-gray-100 text-gray-600 rounded">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+              <div className="bg-zinc-950 border border-zinc-800 p-10 rounded-[3.5rem] h-[520px] flex flex-col shadow-xl">
+                <h3 className="text-sm font-black mb-8 text-zinc-600 italic uppercase">Stealth Activity Stream</h3>
+                <div className="flex-1 overflow-y-auto space-y-4 pr-3 scrollbar-hide">
+                  {alerts.length === 0 ? <div className="h-full flex items-center justify-center text-xs text-zinc-800 font-black italic uppercase tracking-widest opacity-20">All Clear</div> : alerts.map(a => (
+                    <div key={a.id} className={`p-6 rounded-[2rem] border-2 ${a.severity==='critical'?'bg-red-500/10 border-red-500/20 shadow-[0_0_20px_rgba(239,68,68,0.1)]':'bg-zinc-900 border-white/5'}`}>
+                      <div className="flex justify-between items-center mb-2"><span className={`text-[10px] font-black uppercase tracking-widest ${a.severity==='critical'?'text-red-500':'text-orange-500'}`}>{a.severity} Violation</span><span className="text-[10px] text-zinc-600 font-mono font-bold">{new Date(a.timestamp).toLocaleTimeString()}</span></div>
+                      <p className="text-base text-zinc-100 font-bold leading-tight">{a.message}</p>
                     </div>
-
-                    {/* Navigation */}
-                    <div className="flex items-center justify-between">
-                      <button
-                        onClick={prevQuestion}
-                        disabled={currentQuestionIndex === 0}
-                        className="px-3 py-2 text-sm bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      >
-                        Previous
-                      </button>
-                      <button
-                        onClick={() => markQuestionAsAsked(questions[currentQuestionIndex]?.id)}
-                        className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
-                      >
-                        Mark as Asked
-                      </button>
-                      <button
-                        onClick={nextQuestion}
-                        disabled={currentQuestionIndex === questions.length - 1}
-                        className="px-3 py-2 text-sm bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                      >
-                        Next
-                      </button>
-                    </div>
-
-                    {/* Progress Bar */}
-                    <div className="mt-4">
-                      <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
-                        <span>Progress</span>
-                        <span>{askedQuestions.length} of {questions.length} asked</span>
-                      </div>
-                      <div className="w-full bg-gray-200 rounded-full h-2">
-                        <div
-                          className="bg-primary-600 h-2 rounded-full transition-all duration-300"
-                          style={{ width: `${(askedQuestions.length / questions.length) * 100}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {questions.length === 0 && !isLoadingQuestions && roomInfo && (
-                  <div className="text-center py-8 text-gray-500">
-                    <svg className="w-12 h-12 mx-auto mb-3 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <p>Click Refresh to load questions</p>
-                  </div>
-                )}
-
-                {!roomInfo && (
-                  <div className="text-center py-8 text-gray-500">
-                    <p>Create a session to access interview questions</p>
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
             </div>
           </div>
         )}
       </main>
+
+      {hrCameraEnabled && (
+        <div className="fixed bottom-10 right-10 w-72 aspect-video rounded-[3rem] overflow-hidden border-4 border-indigo-600 shadow-[0_0_60px_rgba(79,70,229,0.5)] z-50 animate-in zoom-in slide-in-from-bottom-10 duration-500">
+          <video ref={hrVideoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
+          <div className="absolute top-5 left-5 px-3 py-1 bg-black/80 rounded-lg text-[10px] font-black text-indigo-400">SELF (INTERVIEWER)</div>
+        </div>
+      )}
     </div>
   );
 }

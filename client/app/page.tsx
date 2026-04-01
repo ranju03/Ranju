@@ -7,116 +7,140 @@ export default function Home() {
   const [serverStatus, setServerStatus] = useState<'checking' | 'online' | 'offline'>('checking');
 
   useEffect(() => {
-    checkServerStatus();
+    (async () => {
+      try {
+        const r = await fetch(`${process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}/health`);
+        setServerStatus(r.ok ? 'online' : 'offline');
+      } catch { setServerStatus('offline'); }
+    })();
   }, []);
 
-  const checkServerStatus = async () => {
-    try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000'}/health`);
-      if (response.ok) {
-        setServerStatus('online');
-      } else {
-        setServerStatus('offline');
-      }
-    } catch {
-      setServerStatus('offline');
-    }
-  };
-
   return (
-    <main className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100">
-      <div className="container mx-auto px-4 py-12">
+    <main className="min-h-screen relative overflow-hidden" style={{ background: 'var(--bg-base)' }}>
+      {/* Ambient glows */}
+      <div className="absolute top-0 left-1/4 w-96 h-96 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(99,102,241,0.12) 0%, transparent 70%)' }} />
+      <div className="absolute bottom-1/4 right-1/4 w-80 h-80 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(6,182,212,0.08) 0%, transparent 70%)' }} />
+
+      <div className="container mx-auto px-4 py-16 relative z-10">
         <div className="max-w-4xl mx-auto">
-          <div className="text-center mb-12">
-            <h1 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
+
+          {/* ── Hero ── */}
+          <div className="text-center mb-16 animate-fade-in">
+            {/* Logo mark */}
+            <div className="w-20 h-20 rounded-3xl mx-auto mb-6 flex items-center justify-center animate-float animate-pulse-glow"
+              style={{ background: 'linear-gradient(135deg, var(--primary), var(--accent))', boxShadow: '0 0 40px var(--primary-glow)' }}>
+              <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
+                  d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
+              </svg>
+            </div>
+
+            <h1 className="text-5xl md:text-6xl font-extrabold mb-4 bg-clip-text text-transparent"
+              style={{ backgroundImage: 'linear-gradient(135deg, #f1f5f9, var(--primary-light), var(--accent))' }}>
               AI Interview Monitor
             </h1>
-            <p className="text-lg text-gray-600 mb-6">
-              Real-time AI-based employee monitoring system for secure interview environments
+            <p className="text-lg md:text-xl max-w-xl mx-auto mb-8" style={{ color: 'var(--text-secondary)' }}>
+              Real-time AI-powered proctoring system. Detect suspicious behavior, track gaze & hands — all from a browser link.
             </p>
-            <div className="flex items-center justify-center gap-2">
-              <span className="text-sm text-gray-500">Server Status:</span>
-              <span className={`status-indicator ${
-                serverStatus === 'online' ? 'status-online' : 
-                serverStatus === 'offline' ? 'status-offline' : 'status-warning'
-              }`}>
-                {serverStatus === 'checking' ? 'Checking...' : 
-                 serverStatus === 'online' ? 'Online' : 'Offline'}
+
+            {/* Server status */}
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full"
+              style={{ background: 'var(--glass)', border: '1px solid var(--glass-border)' }}>
+              <span className={`w-2 h-2 rounded-full ${
+                serverStatus === 'online' ? 'status-dot-online animate-pulse' :
+                serverStatus === 'offline' ? 'status-dot-offline' : 'status-dot-warning animate-pulse'
+              }`} />
+              <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                Server: {serverStatus === 'checking' ? 'Checking...' : serverStatus === 'online' ? 'Online' : 'Offline'}
               </span>
             </div>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-6">
-            <Link 
-              href="/dashboard"
-              className="group bg-white rounded-xl shadow-lg p-8 hover:shadow-xl transition-all duration-300 border border-gray-100"
-            >
-              <div className="flex items-center justify-center w-16 h-16 bg-primary-100 rounded-full mb-4 group-hover:bg-primary-200 transition-colors">
-                <svg className="w-8 h-8 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
+          {/* ── Cards ── */}
+          <div className="grid md:grid-cols-2 gap-5 mb-12">
+            {/* HR Dashboard */}
+            <Link href="/dashboard" className="dark-card p-7 group transition-all duration-300 hover:scale-[1.02] block"
+              style={{ boxShadow: 'var(--shadow-md)' }}>
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5 transition-all duration-300 group-hover:scale-110"
+                style={{ background: 'rgba(99,102,241,0.15)', border: '1px solid rgba(99,102,241,0.3)' }}>
+                <svg className="w-6 h-6" style={{ color: 'var(--primary-light)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                    d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
                 </svg>
               </div>
-              <h2 className="text-2xl font-semibold text-gray-900 mb-2">HR Dashboard</h2>
-              <p className="text-gray-600">
-                Create monitoring sessions, view live feeds, and receive real-time alerts for suspicious activities.
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>HR Dashboard</h2>
+                <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(99,102,241,0.2)', color: 'var(--primary-light)' }}>
+                  Interviewer
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
+                Create monitoring sessions, stream live candidate feeds, track behavioral patterns and receive instant alerts.
               </p>
+              <div className="flex items-center gap-1 font-semibold text-sm transition-all"
+                style={{ color: 'var(--primary-light)' }}>
+                Open Dashboard
+                <svg className="w-4 h-4 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </div>
             </Link>
 
-            <div className="group bg-white rounded-xl shadow-lg p-8 border border-gray-100">
-              <div className="flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
-                <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            {/* Worker Client */}
+            <div className="dark-card p-7" style={{ boxShadow: 'var(--shadow-md)' }}>
+              <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5"
+                style={{ background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)' }}>
+                <svg className="w-6 h-6" style={{ color: 'var(--accent)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                    d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
                 </svg>
               </div>
-              <h2 className="text-2xl font-semibold text-gray-900 mb-2">Worker Client</h2>
-              <p className="text-gray-600">
-                Join a monitoring session via secure link. Works on desktop and mobile browsers without installation.
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Candidate Client</h2>
+                <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(6,182,212,0.15)', color: 'var(--accent)' }}>
+                  Link-based
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
+                Join a monitoring session via a secure shared link. Works on desktop and mobile — no app installation needed.
               </p>
-              <p className="text-sm text-gray-500 mt-4">
-                * Access via shared link from HR
-              </p>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border)' }}>
+                <svg className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--text-muted)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                </svg>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Access via link shared by the HR interviewer</span>
+              </div>
             </div>
           </div>
 
-          <div className="mt-12 bg-white rounded-xl shadow-lg p-6 border border-gray-100">
-            <h3 className="text-xl font-semibold text-gray-900 mb-4">Key Features</h3>
-            <div className="grid md:grid-cols-3 gap-4">
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center flex-shrink-0">
-                  <svg className="w-4 h-4 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                  </svg>
+          {/* ── Feature Strip ── */}
+          <div className="dark-card p-6" style={{ boxShadow: 'var(--shadow-md)' }}>
+            <h3 className="text-xs font-bold uppercase tracking-widest mb-5" style={{ color: 'var(--text-muted)' }}>
+              Core Features
+            </h3>
+            <div className="grid md:grid-cols-3 gap-5">
+              {[
+                { icon: '👁', title: 'Eye Tracking', desc: 'Detect gaze direction and off-screen glances in real time' },
+                { icon: '✋', title: 'Hand Detection', desc: 'Monitor suspicious hand movements and device usage' },
+                { icon: '⚡', title: 'Instant Alerts', desc: 'Real-time notifications with severity classification' },
+                { icon: '📱', title: 'Mobile Ready', desc: 'Works on any device — phone, tablet, or desktop browser' },
+                { icon: '🔗', title: 'Easy Sharing', desc: 'One-click share via WhatsApp, Email, or direct link' },
+                { icon: '🧠', title: 'AI-Powered', desc: 'MediaPipe and computer vision for intelligent detection' },
+              ].map(f => (
+                <div key={f.title} className="flex items-start gap-3 p-3 rounded-xl transition-all hover:bg-white/[0.03]">
+                  <span className="text-2xl flex-shrink-0">{f.icon}</span>
+                  <div>
+                    <h4 className="text-sm font-semibold mb-0.5" style={{ color: 'var(--text-primary)' }}>{f.title}</h4>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>{f.desc}</p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="font-medium text-gray-900">Eye Tracking</h4>
-                  <p className="text-sm text-gray-600">Detect gaze direction and focus areas</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center flex-shrink-0">
-                  <svg className="w-4 h-4 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11" />
-                  </svg>
-                </div>
-                <div>
-                  <h4 className="font-medium text-gray-900">Hand Detection</h4>
-                  <p className="text-sm text-gray-600">Monitor hand movements and gestures</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center flex-shrink-0">
-                  <svg className="w-4 h-4 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                  </svg>
-                </div>
-                <div>
-                  <h4 className="font-medium text-gray-900">Mobile Ready</h4>
-                  <p className="text-sm text-gray-600">Optimized for mobile browsers</p>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
+
+          <p className="text-center text-xs mt-8" style={{ color: 'var(--text-muted)' }}>
+            AI Interview Monitor · Built for secure, real-time proctoring
+          </p>
         </div>
       </div>
     </main>

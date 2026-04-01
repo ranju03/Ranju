@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Interview — Secure Session</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5/pose.js" crossorigin="anonymous"></script>
+  <style>
+    :root { --primary: #6366f1; --bg: #0a0b0f; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: #fff; font-family: system-ui, sans-serif; height: 100vh; overflow: hidden; }
+    
+    /* Candidate's OWN Video (Full background) */
+    #video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); position: fixed; inset: 0; z-index: 1; }
+    #canvas { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; visibility: hidden; }
+
+    /* HR's Face (Floating window) */
+    #hrContainer { position: absolute; top: 25px; right: 25px; z-index: 50; }
+    .hr-face-win { 
+       width: 180px; aspect-ratio: 4/3; background: #000; 
+       border: 2px solid var(--primary); border-radius: 16px; 
+       overflow: hidden; display: none; box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+       animation: slideIn 0.5s ease-out;
+    }
+    video.remote { width: 100%; height: 100%; object-fit: cover; }
+    .label { position: absolute; bottom: 8px; left: 8px; font-size: 8px; font-weight: bold; background: rgba(0,0,0,0.6); padding: 3px 8px; border-radius: 4px; color: var(--primary); text-transform: uppercase; letter-spacing: 1px; }
+
+    #joinModal { position: fixed; inset: 0; z-index: 100; background: #000; display: flex; align-items: center; justify-content: center; }
+    .card { background: #111318; padding: 40px; border-radius: 28px; text-align: center; max-width: 360px; border: 1px solid rgba(255,255,255,0.05); }
+    #joinBtn { width: 100%; padding: 16px; background: var(--primary); border: none; border-radius: 16px; color: #fff; font-weight: bold; cursor: pointer; margin-top: 20px; }
+
+    #hud { position: absolute; top: 20px; left: 20px; z-index: 10; display: flex; gap: 10px; }
+    .pill { background: rgba(0,0,0,0.4); padding: 5px 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.05); font-size: 10px; font-weight: bold; color: rgba(255,255,255,0.3); }
+
+    @keyframes slideIn { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+  <video id="video" autoplay playsinline muted></video><canvas id="canvas"></canvas>
+  
+  <div id="hrContainer">
+    <div id="hrFaceWin" class="hr-face-win">
+      <video id="hrFaceVideo" class="remote" autoplay playsinline></video>
+      <div class="label">Interviewer (HR)</div>
+    </div>
+  </div>
+
+  <div id="hud"><div class="pill">● SECURE SESSION ACTIVE</div></div>
+
+  <div id="joinModal"><div class="card"><h2>Secure Interview</h2><p style="font-size:12px; color:#558; margin-top:10px;">Please enable Camera & Screen Sharing to join the interview.</p><button id="joinBtn" onclick="joinSession()">Authorize & Start</button></div></div>
+
+  <script>
+    (function() {
+      const roomId = new URLSearchParams(location.search).get('roomId');
+      const workerId = Math.random().toString(36).slice(2);
+      let video=document.getElementById('video'), canvas=document.getElementById('canvas'), socket, peerConn, screenPeerConn, localStream, screenStream, mpCamera, initialShoulderY = -1;
+
+      async function startHandshake() {
+        if (!peerConn) {
+          peerConn = new RTCPeerConnection({ iceServers: [{urls:'stun:stun.l.google.com:19302'}] });
+          peerConn.ontrack = e => { if (e.streams[0]) { document.getElementById('hrFaceVideo').srcObject = e.streams[0]; document.getElementById('hrFaceWin').style.display = 'block'; } };
+          canvas.captureStream(30).getTracks().forEach(t => peerConn.addTrack(t, canvas.captureStream(30)));
+          if (localStream) localStream.getAudioTracks().forEach(t => peerConn.addTrack(t, localStream));
+          peerConn.onicecandidate = e => e.candidate && socket.emit('webrtc-ice-candidate', { roomId, candidate:e.candidate });
+        }
+        peerConn.createOffer().then(o => { peerConn.setLocalDescription(o); socket.emit('webrtc-offer', { roomId, sdp: o.sdp }); });
+
+        if (screenStream) {
+          if (!screenPeerConn) {
+            screenPeerConn = new RTCPeerConnection({ iceServers: [{urls:'stun:stun.l.google.com:19302'}] });
+            screenStream.getTracks().forEach(t => screenPeerConn.addTrack(t, screenStream));
+            screenPeerConn.onicecandidate = e => e.candidate && socket.emit('screen-ice-candidate', { roomId, candidate:e.candidate });
+          }
+          screenPeerConn.createOffer().then(o => { screenPeerConn.setLocalDescription(o); socket.emit('screen-offer', { roomId, sdp: o.sdp }); });
+        }
+      }
+
+      window.joinSession = async () => {
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          video.srcObject = localStream;
+          if (!/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        } catch(e) { return; }
+
+        document.getElementById('joinModal').style.display = 'none';
+        socket = io({ path:'/socket.io' });
+        socket.on('connect', () => { socket.emit('join-room', { roomId, role:'worker', userId:workerId }); socket.emit('worker-ready', { roomId }); });
+        socket.on('hr-ready-for-webrtc', startHandshake);
+        socket.on('webrtc-answer', a => peerConn && peerConn.setRemoteDescription({type:'answer', sdp:a.sdp}));
+        socket.on('webrtc-ice-candidate', c => peerConn && peerConn.addIceCandidate(c));
+        socket.on('screen-answer', a => screenPeerConn && screenPeerConn.setRemoteDescription({type:'answer', sdp:a.sdp}));
+        socket.on('screen-ice-candidate', c => screenPeerConn && screenPeerConn.addIceCandidate(c));
+
+        const pose = new Pose({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5/${f}` });
+        pose.onResults(r => {
+          if (!r.poseLandmarks) return;
+          const ls = r.poseLandmarks[11], rs = r.poseLandmarks[12];
+          if (ls.visibility > 0.6 && rs.visibility > 0.6) {
+            if (initialShoulderY === -1) initialShoulderY = (ls.y + rs.y) / 2;
+            const tilt = Math.abs(ls.y - rs.y), lean = Math.abs(((ls.y + rs.y)/2) - initialShoulderY);
+            if (tilt > 0.12 || lean > 0.18) socket.emit('detection-data', { roomId, severity: 'high', data: { message: `Shoulder Shift` }});
+          }
+        });
+
+        const faceMesh = new FaceMesh({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/${f}` });
+        faceMesh.onResults(r => {
+          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+          canvas.getContext('2d').drawImage(video, 0, 0);
+          socket.emit('video-frame', { roomId, frame: canvas.toDataURL('image/jpeg', 0.5) });
+        });
+
+        mpCamera = new Camera(video, { onFrame: async () => { await pose.send({image:video}); await faceMesh.send({image:video}); }, width: 640, height: 480 });
+        mpCamera.start();
+      };
+    })();
+  </script>
+</body>
+</html>

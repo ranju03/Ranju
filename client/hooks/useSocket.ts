@@ -33,8 +33,20 @@ export function useSocket({
   const [isConnected, setIsConnected] = useState(false);
   const callbacksRef = useRef<Map<string, Set<(data: any) => void>>>(new Map());
 
+  const onConnectRef = useRef(onConnect);
+  const onDisconnectRef = useRef(onDisconnect);
+  const onErrorRef = useRef(onError);
+
   useEffect(() => {
-    const socket = io(process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000', {
+    onConnectRef.current = onConnect;
+    onDisconnectRef.current = onDisconnect;
+    onErrorRef.current = onError;
+  }, [onConnect, onDisconnect, onError]);
+
+  useEffect(() => {
+    // Relying on Next.js rewrites to transparently convert WSS from whatever Internet domain it's on to the local backend.
+    const socket = io('/', {
+      path: '/socket.io',
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 5,
@@ -47,23 +59,23 @@ export function useSocket({
     socket.on('connect', () => {
       console.log('Socket connected:', socket.id);
       setIsConnected(true);
-      onConnect?.();
+      onConnectRef.current?.();
     });
 
     socket.on('disconnect', (reason) => {
       console.log('Socket disconnected:', reason);
       setIsConnected(false);
-      onDisconnect?.();
+      onDisconnectRef.current?.();
     });
 
     socket.on('connect_error', (error) => {
       console.error('Socket connection error:', error);
-      onError?.(error);
+      onErrorRef.current?.(error);
     });
 
     socket.on('error', (error) => {
       console.error('Socket error:', error);
-      onError?.(error);
+      onErrorRef.current?.(error);
     });
 
     const eventHandler = (event: string, data: any) => {
@@ -80,19 +92,19 @@ export function useSocket({
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [onConnect, onDisconnect, onError]);
+  }, []); // Run only once on mount
 
   const joinRoom = useCallback(() => {
-    if (socketRef.current && isConnected) {
+    if (socketRef.current && socketRef.current.connected) {
       socketRef.current.emit('join-room', { roomId, role, userId });
     }
-  }, [roomId, role, userId, isConnected]);
+  }, [roomId, role, userId]);
 
   const emit = useCallback((event: string, data: any) => {
-    if (socketRef.current && isConnected) {
+    if (socketRef.current && socketRef.current.connected) {
       socketRef.current.emit(event, { roomId, ...data });
     }
-  }, [roomId, isConnected]);
+  }, [roomId]);
 
   const on = useCallback((event: string, callback: (data: any) => void) => {
     if (!callbacksRef.current.has(event)) {

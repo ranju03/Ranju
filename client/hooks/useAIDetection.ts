@@ -123,6 +123,11 @@ export function useAIDetection({
     };
   }, []);
 
+  const onDetectionRef = useRef(onDetection);
+  useEffect(() => {
+    onDetectionRef.current = onDetection;
+  }, [onDetection]);
+
   useEffect(() => {
     if (!enabled || !videoRef.current || !canvasRef.current) return;
 
@@ -131,7 +136,7 @@ export function useAIDetection({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let frameSkip = isMobile ? 2 : 1;
+    let frameSkip = 1; // Process every frame for maximum accuracy
     let frameCount = 0;
 
     const faceMesh = new FaceMesh({
@@ -143,8 +148,8 @@ export function useAIDetection({
     faceMesh.setOptions({
       maxNumFaces: 1,
       refineLandmarks: true,
-      minDetectionConfidence: isMobile ? 0.5 : 0.7,
-      minTrackingConfidence: isMobile ? 0.5 : 0.7
+      minDetectionConfidence: 0.85, // Set explicitly to very high for strictest accuracy
+      minTrackingConfidence: 0.9 // Keep tracking high to prevent jitters and false mapping
     });
 
     const hands = new Hands({
@@ -155,9 +160,9 @@ export function useAIDetection({
 
     hands.setOptions({
       maxNumHands: 2,
-      modelComplexity: isMobile ? 0 : 1,
-      minDetectionConfidence: isMobile ? 0.5 : 0.7,
-      minTrackingConfidence: isMobile ? 0.5 : 0.7
+      modelComplexity: 1, // Use standard complexity model full time instead of lite for better accuracy
+      minDetectionConfidence: 0.85,
+      minTrackingConfidence: 0.9
     });
 
     let faceResults: any = null;
@@ -177,7 +182,7 @@ export function useAIDetection({
       if (frameCount % frameSkip !== 0) return;
 
       const now = Date.now();
-      if (now - lastDetectionTime.current < (isMobile ? 200 : 100)) return;
+      // Removed 100ms/200ms throttling completely to process EVERY frame possible
       lastDetectionTime.current = now;
 
       canvas.width = video.videoWidth || 640;
@@ -259,7 +264,7 @@ export function useAIDetection({
       detectionBuffer.current.push(detectionData);
       detectionBuffer.current = detectionBuffer.current.slice(-50);
 
-      onDetection(detectionData);
+      onDetectionRef.current(detectionData);
     };
 
     const camera = new Camera(video, {
@@ -267,8 +272,8 @@ export function useAIDetection({
         await faceMesh.send({ image: video });
         await hands.send({ image: video });
       },
-      width: isMobile ? 640 : 1280,
-      height: isMobile ? 480 : 720
+      width: isMobile ? 1280 : 1920, // 720p Mobile, 1080p Desktop for highest model feature extraction
+      height: isMobile ? 720 : 1080
     });
 
     faceMeshRef.current = faceMesh;
@@ -287,7 +292,7 @@ export function useAIDetection({
       hands.close();
       setIsInitialized(false);
     };
-  }, [enabled, videoRef, canvasRef, onDetection, isMobile, calculateEyeDirection, analyzeSuspiciousActivity]);
+  }, [enabled, videoRef, canvasRef, isMobile, calculateEyeDirection, analyzeSuspiciousActivity]);
 
   return { isInitialized };
 }
