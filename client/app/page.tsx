@@ -5,6 +5,7 @@ import Link from 'next/link';
 
 export default function Home() {
   const [serverStatus, setServerStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [roomId, setRoomId] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -14,6 +15,12 @@ export default function Home() {
       } catch { setServerStatus('offline'); }
     })();
   }, []);
+
+  const handleJoinRoom = () => {
+    if (roomId.trim()) {
+      window.location.href = `/join/${roomId.trim()}`;
+    }
+  };
 
   return (
     <main className="min-h-screen relative overflow-hidden" style={{ background: 'var(--bg-base)' }}>
@@ -90,25 +97,59 @@ export default function Home() {
             <div className="dark-card p-7" style={{ boxShadow: 'var(--shadow-md)' }}>
               <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-5"
                 style={{ background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.25)' }}>
-                <svg className="w-6 h-6" style={{ color: 'var(--accent)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-6 h-6" style={{ color: 'var(--primary-light)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                     d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
                 </svg>
               </div>
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Candidate Client</h2>
-                <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(6,182,212,0.15)', color: 'var(--accent)' }}>
-                  Link-based
+                <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Worker Client</h2>
+                <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(6,182,212,0.2)', color: 'var(--primary-light)' }}>
+                  Candidate
                 </span>
               </div>
-              <p className="text-sm leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
-                Join a monitoring session via a secure shared link. Works on desktop and mobile — no app installation needed.
+              <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
+                Join a monitoring session via secure link or enter room ID directly.
               </p>
-              <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border)' }}>
-                <svg className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--text-muted)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+              
+              {/* Room ID Input */}
+              <div className="mb-4">
+                <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text-primary)' }}>
+                  Enter Room ID:
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={roomId}
+                    onChange={(e) => setRoomId(e.target.value)}
+                    placeholder="e.g., abc12345"
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    style={{ 
+                      background: 'var(--bg-input)', 
+                      borderColor: 'var(--border-input)',
+                      color: 'var(--text-primary)'
+                    }}
+                  />
+                  <button
+                    onClick={handleJoinRoom}
+                    disabled={!roomId.trim()}
+                    className="px-4 py-2 rounded-md font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    style={{ 
+                      background: roomId.trim() ? 'var(--primary)' : 'var(--primary-muted)',
+                      color: 'white'
+                    }}
+                  >
+                    Join
+                  </button>
+                </div>
+              </div>
+              
+              <div className="flex items-center gap-1 font-semibold text-sm transition-all"
+                style={{ color: 'var(--primary-light)' }}>
+                Access via link shared by the HR interviewer
+                <svg className="w-4 h-4 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Access via link shared by the HR interviewer</span>
               </div>
             </div>
           </div>
