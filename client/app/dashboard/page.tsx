@@ -23,16 +23,13 @@ export default function Dashboard() {
   const [workerConnected, setWorkerConnected] = useState(false);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [detectionData, setDetectionData] = useState<any>(null);
-  const [streamMode, setStreamMode] = useState<'webrtc' | 'jpeg' | 'waiting'>('waiting');
+  const [streamMode, setStreamMode] = useState<'jpeg' | 'waiting'>('waiting');
   const [stats, setStats] = useState({ totalAlerts: 0, suspiciousEvents: 0, duration: 0 });
   const [linkCopied, setLinkCopied] = useState(false);
 
-  const webrtcVideoRef = useRef<HTMLVideoElement>(null); 
-  const screenVideoRef = useRef<HTMLVideoElement>(null);
   const jpegImgRef     = useRef<HTMLImageElement>(null);
   const hrVideoRef     = useRef<HTMLVideoElement>(null);
-  const peerConnRef    = useRef<RTCPeerConnection | null>(null);
-  const screenPeerConnRef = useRef<RTCPeerConnection | null>(null);
+  const webrtcVideoRef = useRef<HTMLVideoElement>(null);
   const [hrCameraEnabled, setHrCameraEnabled] = useState(false);
   const hrStreamRef = useRef<MediaStream | null>(null);
 
@@ -49,44 +46,22 @@ export default function Dashboard() {
         const d = await r.json(); 
         const origin = window.location.origin;
         d.shareableLink = `${origin}/candidate.html?roomId=${d.roomId}`;
-        setRoomInfo(d); setWorkerConnected(false); setStreamMode('waiting'); setAlerts([]); joinRoom();
+        setRoomInfo(d); setWorkerConnected(false); setStreamMode('waiting'); setAlerts([]); 
       }
     } catch (e) {} finally { setIsCreatingRoom(false); }
   };
 
   useEffect(() => {
-    on('worker-connected', () => { setWorkerConnected(true); if (roomInfo?.roomId) emit('hr-ready-for-webrtc', { roomId: roomInfo.roomId }); });
+    on('worker-connected', () => { setWorkerConnected(true); });
     on('worker-disconnected', () => { setWorkerConnected(false); setStreamMode('waiting'); });
-    on('webrtc-offer', async ({ sdp }: { sdp: string }) => {
-      if (peerConnRef.current) peerConnRef.current.close();
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-      peerConnRef.current = pc;
-      if (hrStreamRef.current) hrStreamRef.current.getTracks().forEach(t => pc.addTrack(t, hrStreamRef.current!));
-      pc.onicecandidate = ({ candidate }) => candidate && emit('webrtc-ice-candidate', { roomId: roomInfo?.roomId, candidate, from: 'hr' });
-      pc.ontrack = e => { if (webrtcVideoRef.current && e.streams[0]) { webrtcVideoRef.current.srcObject = e.streams[0]; setStreamMode('webrtc'); } };
-      await pc.setRemoteDescription({ type: 'offer', sdp });
-      const answer = await pc.createAnswer(); await pc.setLocalDescription(answer);
-      emit('webrtc-answer', { roomId: roomInfo?.roomId, sdp: answer.sdp, from: 'hr' });
-    });
-    on('webrtc-ice-candidate', async ({ candidate }: { candidate: any }) => { try { if (peerConnRef.current && candidate) await peerConnRef.current.addIceCandidate(candidate); } catch(e){} });
-    on('screen-offer', async ({ sdp }: { sdp: string }) => {
-       if (screenPeerConnRef.current) screenPeerConnRef.current.close();
-       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-       screenPeerConnRef.current = pc;
-       pc.onicecandidate = ({ candidate }) => candidate && emit('screen-ice-candidate', { roomId: roomInfo?.roomId, candidate, from: 'hr' });
-       pc.ontrack = e => { if (screenVideoRef.current && e.streams[0]) screenVideoRef.current.srcObject = e.streams[0]; };
-       await pc.setRemoteDescription({ type: 'offer', sdp });
-       const answer = await pc.createAnswer(); await pc.setLocalDescription(answer);
-       emit('screen-answer', { roomId: roomInfo?.roomId, sdp: answer.sdp, from: 'hr' });
-    });
-    on('screen-ice-candidate', async ({ candidate }: { candidate: any }) => { try { if (screenPeerConnRef.current && candidate) await screenPeerConnRef.current.addIceCandidate(candidate); } catch(e){} });
     on('video-frame', ({ frame, metadata }: { frame: string; metadata: any }) => {
-      if (streamMode !== 'webrtc') { setStreamMode('jpeg'); if (jpegImgRef.current) jpegImgRef.current.src = frame; }
+      setStreamMode('jpeg'); 
+      if (jpegImgRef.current) jpegImgRef.current.src = frame;
       if (metadata) setDetectionData(metadata);
     });
     on('alert', (a: Alert) => setAlerts(p => [a, ...p].slice(0, 50)));
-    return () => { off('worker-connected'); off('worker-disconnected'); off('webrtc-offer'); off('webrtc-ice-candidate'); off('screen-offer'); off('screen-ice-candidate'); off('alert'); off('video-frame'); };
-  }, [on, off, emit, roomInfo?.roomId, streamMode]);
+    return () => { off('worker-connected'); off('worker-disconnected'); off('alert'); off('video-frame'); };
+  }, [on, off, roomInfo?.roomId, streamMode]);
 
   useEffect(() => {
     if (!roomInfo?.roomId) return;
@@ -99,16 +74,33 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, [roomInfo?.roomId]);
 
+  useEffect(() => {
+    if (hrVideoRef.current && hrStreamRef.current) {
+      hrVideoRef.current.srcObject = hrStreamRef.current;
+      hrVideoRef.current.play().catch(e => console.error('Video play error:', e));
+    }
+  }, [hrCameraEnabled]);
+
   const toggleHrCamera = async () => {
     if (!hrCameraEnabled) {
       try {
         const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        hrStreamRef.current = s; if (hrVideoRef.current) hrVideoRef.current.srcObject = s;
-        setHrCameraEnabled(true); if (workerConnected && roomInfo?.roomId) emit('hr-ready-for-webrtc', { roomId: roomInfo.roomId });
-      } catch (e) {}
+        hrStreamRef.current = s;
+        console.log('Camera stream obtained:', s);
+        console.log('hrVideoRef current:', hrVideoRef.current);
+        if (hrVideoRef.current) {
+          hrVideoRef.current.srcObject = s;
+          console.log('Video srcObject set');
+        }
+        setHrCameraEnabled(true);
+        if (workerConnected && roomInfo?.roomId) emit('hr-ready-for-webrtc', { roomId: roomInfo.roomId });
+      } catch (e) {
+        console.error('Error accessing camera:', e);
+      }
     } else {
       if (hrStreamRef.current) hrStreamRef.current.getTracks().forEach(t => t.stop());
-      hrStreamRef.current = null; setHrCameraEnabled(false);
+      hrStreamRef.current = null;
+      setHrCameraEnabled(false);
       if (roomInfo?.roomId) emit('hr-ready-for-webrtc', { roomId: roomInfo.roomId });
     }
   };
@@ -135,15 +127,28 @@ export default function Dashboard() {
               <div className="grid md:grid-cols-2 gap-8">
                 <div className="bg-zinc-950 border border-zinc-800 rounded-[3rem] overflow-hidden shadow-2xl relative">
                    <div className="aspect-video bg-black flex items-center justify-center">
-                    <video ref={webrtcVideoRef} autoPlay playsInline muted className="w-full h-full object-contain" style={{ display: streamMode === 'webrtc' ? 'block' : 'none' }} />
-                    <img ref={jpegImgRef} className="w-full h-full object-contain" alt="feed" style={{ display: streamMode === 'jpeg' ? 'block' : 'none' }} />
-                    {streamMode === 'waiting' && <div className="text-sm font-bold text-zinc-800 uppercase animate-pulse">Waiting for visual feed...</div>}
+                    {hrCameraEnabled ? (
+                      <video 
+                        ref={hrVideoRef} 
+                        autoPlay 
+                        playsInline 
+                        muted 
+                        className="w-full h-full object-contain scale-x-[-1]"
+                        onLoadedMetadata={() => console.log('HR Video loaded metadata')}
+                        onError={(e) => console.error('HR Video error:', e)}
+                      />
+                    ) : (
+                      <div className="text-sm font-bold text-zinc-800 uppercase animate-pulse">Start your camera</div>
+                    )}
                   </div>
-                  <div className="absolute top-6 left-6 px-4 py-2 bg-black/60 rounded-2xl text-[10px] font-black text-indigo-400 border border-indigo-400/20 uppercase tracking-[0.2em] backdrop-blur-md">Candidate Face</div>
+                  <div className="absolute top-6 left-6 px-4 py-2 bg-black/60 rounded-2xl text-[10px] font-black text-indigo-400 border border-indigo-400/20 uppercase tracking-[0.2em] backdrop-blur-md">HR Face</div>
                 </div>
                 <div className="bg-zinc-950 border border-zinc-800 rounded-[3rem] overflow-hidden shadow-2xl relative">
-                  <div className="aspect-video bg-zinc-900"><video ref={screenVideoRef} autoPlay playsInline muted className="w-full h-full object-contain" /></div>
-                  <div className="absolute top-6 left-6 px-4 py-2 bg-black/60 rounded-2xl text-[10px] font-black text-cyan-400 border border-cyan-400/20 uppercase tracking-[0.2em] backdrop-blur-md">Candidate Screen</div>
+                   <div className="aspect-video bg-black flex items-center justify-center">
+                    <video ref={webrtcVideoRef} autoPlay playsInline muted className="w-full h-full object-contain" />
+                    {streamMode === 'waiting' && <div className="text-sm font-bold text-zinc-800 uppercase animate-pulse">Waiting for candidate...</div>}
+                  </div>
+                  <div className="absolute top-6 left-6 px-4 py-2 bg-black/60 rounded-2xl text-[10px] font-black text-cyan-400 border border-cyan-400/20 uppercase tracking-[0.2em] backdrop-blur-md">Candidate Face</div>
                 </div>
               </div>
               <div className="flex gap-6">
@@ -179,13 +184,6 @@ export default function Dashboard() {
           </div>
         )}
       </main>
-
-      {hrCameraEnabled && (
-        <div className="fixed bottom-10 right-10 w-72 aspect-video rounded-[3rem] overflow-hidden border-4 border-indigo-600 shadow-[0_0_60px_rgba(79,70,229,0.5)] z-50 animate-in zoom-in slide-in-from-bottom-10 duration-500">
-          <video ref={hrVideoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
-          <div className="absolute top-5 left-5 px-3 py-1 bg-black/80 rounded-lg text-[10px] font-black text-indigo-400">SELF (INTERVIEWER)</div>
-        </div>
-      )}
     </div>
   );
 }

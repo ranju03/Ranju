@@ -44,8 +44,11 @@ export function useSocket({
   }, [onConnect, onDisconnect, onError]);
 
   useEffect(() => {
-    // Relying on Next.js rewrites to transparently convert WSS from whatever Internet domain it's on to the local backend.
-    const socket = io('/', {
+    // Connect to server with proper URL and error handling
+    const serverUrl = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000';
+    console.log('Connecting to server:', serverUrl);
+    
+    const socket = io(serverUrl, {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
       reconnection: true,

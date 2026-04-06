@@ -197,7 +197,11 @@ export default function JoinRoom() {
           ref={videoRef}
           autoPlay playsInline muted
           className="absolute inset-0 w-full h-full object-cover"
-          style={{ transform: 'scaleX(-1)', willChange: 'contents' }}
+          style={{ 
+            transform: 'scaleX(-1)', 
+            willChange: 'contents',
+            display: isCameraReady ? 'block' : 'none'
+          }}
         />
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full opacity-0 pointer-events-none" />
 
