@@ -6,6 +6,12 @@ import { Hands } from '@mediapipe/hands';
 import { Camera } from '@mediapipe/camera_utils';
 import { drawConnectors, drawLandmarks } from '@mediapipe/drawing_utils';
 
+declare global {
+  interface Window {
+    captureScreenshot?: (image: string, reason: string) => void;
+  }
+}
+
 interface DetectionData {
   eyeDirection: string;
   handPresent: boolean;
@@ -136,33 +142,33 @@ export function useAIDetection({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let frameSkip = 1; // Process every frame for maximum accuracy
+    let frameSkip = isMobile ? 2 : 1;
     let frameCount = 0;
 
     const faceMesh = new FaceMesh({
       locateFile: (file) => {
-        return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/${file}`;
       }
     });
 
     faceMesh.setOptions({
       maxNumFaces: 1,
       refineLandmarks: true,
-      minDetectionConfidence: 0.85, // Set explicitly to very high for strictest accuracy
-      minTrackingConfidence: 0.9 // Keep tracking high to prevent jitters and false mapping
+      minDetectionConfidence: isMobile ? 0.3 : 0.5,
+      minTrackingConfidence: isMobile ? 0.3 : 0.5
     });
 
     const hands = new Hands({
       locateFile: (file) => {
-        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${file}`;
       }
     });
 
     hands.setOptions({
       maxNumHands: 2,
-      modelComplexity: 1, // Use standard complexity model full time instead of lite for better accuracy
-      minDetectionConfidence: 0.85,
-      minTrackingConfidence: 0.9
+      modelComplexity: isMobile ? 0 : 1,
+      minDetectionConfidence: isMobile ? 0.3 : 0.5,
+      minTrackingConfidence: isMobile ? 0.3 : 0.5
     });
 
     let faceResults: any = null;
@@ -182,7 +188,7 @@ export function useAIDetection({
       if (frameCount % frameSkip !== 0) return;
 
       const now = Date.now();
-      // Removed 100ms/200ms throttling completely to process EVERY frame possible
+      if (now - lastDetectionTime.current < (isMobile ? 500 : 100)) return;
       lastDetectionTime.current = now;
 
       canvas.width = video.videoWidth || 640;
@@ -205,7 +211,7 @@ export function useAIDetection({
           lineWidth: 1
         });
         drawConnectors(ctx, landmarks, (FaceMesh as any).FACEMESH_IRISES, {
-          color: '#fd0a0aff',
+          color: '#FF0000',
           lineWidth: 2
         });
 
@@ -242,16 +248,20 @@ export function useAIDetection({
           ctx.strokeStyle = '#FF0000';
           ctx.lineWidth = 4;
           ctx.strokeRect(0, 0, canvas.width, canvas.height);
-
+          
           ctx.fillStyle = 'rgba(255, 0, 0, 0.3)';
           ctx.fillRect(0, 0, canvas.width, 40);
           ctx.fillStyle = '#FFFFFF';
           ctx.font = '20px Arial';
           ctx.fillText(`ALERT: ${analysis.reasons.join(', ')}`, 10, 28);
+          
+          // Auto capture screenshot on suspicious activity
+          const screenshot = canvas.toDataURL('image/jpeg', 0.8);
+          if (typeof window !== 'undefined' && window.captureScreenshot) {
+            window.captureScreenshot(screenshot, `Suspicious: ${analysis.reasons.join(', ')}`);
+          }
         }
       }
-
-      ctx.restore();
 
       const detectionData: DetectionData = {
         eyeDirection,
@@ -272,19 +282,29 @@ export function useAIDetection({
         await faceMesh.send({ image: video });
         await hands.send({ image: video });
       },
-      width: isMobile ? 1280 : 1920, // 720p Mobile, 1080p Desktop for highest model feature extraction
-      height: isMobile ? 720 : 1080
+      width: isMobile ? 640 : 1280,
+      height: isMobile ? 480 : 720
     });
 
     faceMeshRef.current = faceMesh;
     handsRef.current = hands;
     cameraRef.current = camera;
 
-    camera.start().then(() => {
-      setIsInitialized(true);
-    }).catch((err) => {
-      console.error('Camera initialization error:', err);
-    });
+    navigator.mediaDevices.getUserMedia({ video: true })
+      .then((stream) => {
+        video.srcObject = stream;
+        camera.start().then(() => {
+          setIsInitialized(true);
+          console.log('Camera initialized successfully');
+        }).catch((err) => {
+          console.error('Camera initialization error:', err);
+          setIsInitialized(false);
+        });
+      })
+      .catch((err) => {
+        console.error('Camera permission error:', err);
+        setIsInitialized(false);
+      });
 
     return () => {
       camera.stop();
@@ -292,7 +312,7 @@ export function useAIDetection({
       hands.close();
       setIsInitialized(false);
     };
-  }, [enabled, videoRef, canvasRef, isMobile, calculateEyeDirection, analyzeSuspiciousActivity]);
+  }, [enabled, videoRef, canvasRef, onDetection, isMobile, calculateEyeDirection, analyzeSuspiciousActivity]);
 
   return { isInitialized };
 }

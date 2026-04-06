@@ -88,8 +88,20 @@ export default function JoinRoom() {
           video: { facingMode: 'user', width: { ideal: isMobile ? 640 : 1280 }, height: { ideal: isMobile ? 480 : 720 } },
           audio: false
         });
-        if (videoRef.current) { videoRef.current.srcObject = stream; setCameraPermission(true); setIsCameraReady(true); }
-      } catch { setCameraPermission(false); }
+        if (videoRef.current) { 
+          videoRef.current.srcObject = stream; 
+          setCameraPermission(true); 
+          
+          // Wait for video to load
+          videoRef.current.onloadedmetadata = () => {
+            setIsCameraReady(true);
+            console.log('Camera ready and video loaded');
+          };
+        }
+      } catch (error) {
+        console.error('Camera initialization error:', error);
+        setCameraPermission(false); 
+      }
     };
     if (roomId) initCamera();
     return () => {
